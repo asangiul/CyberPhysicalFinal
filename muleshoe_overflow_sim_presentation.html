@@ -1,0 +1,443 @@
+
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  #sim { padding: 1.5rem 1rem; max-width: 680px; font-family: var(--font-mono, monospace); }
+  .title-bar { font-size: 12px; color: var(--color-text-secondary); letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 1.2rem; border-bottom: 0.5px solid var(--color-border-tertiary); padding-bottom: 0.5rem; display: flex; justify-content: space-between; align-items: center; }
+  .status-badge { font-size: 11px; padding: 3px 8px; border-radius: 3px; font-weight: 500; letter-spacing: 0.04em; }
+  .status-normal { background: #1a3a1a; color: #4ade80; }
+  .status-warning { background: #3a2a00; color: #fbbf24; }
+  .status-critical { background: #3a0a0a; color: #f87171; }
+  .status-overflow { background: #5a0a0a; color: #ff4444; animation: blink 0.5s step-end infinite; }
+  @keyframes blink { 50% { opacity: 0.2; } }
+  .main-layout { display: grid; grid-template-columns: 1fr 190px; gap: 1.2rem; align-items: start; }
+  canvas { border: 0.5px solid var(--color-border-secondary); border-radius: 4px; display: block; background: #0a1628; }
+  .panel { display: flex; flex-direction: column; gap: 0.7rem; }
+  .metric { background: var(--color-background-secondary); border-radius: 4px; padding: 0.6rem 0.75rem; border: 0.5px solid var(--color-border-tertiary); }
+  .metric-label { font-size: 10px; color: var(--color-text-secondary); letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 3px; }
+  .metric-value { font-size: 20px; font-weight: 500; color: var(--color-text-primary); line-height: 1; }
+  .metric-unit { font-size: 10px; color: var(--color-text-tertiary); margin-top: 2px; }
+  .controls { margin-top: 1rem; display: flex; flex-direction: column; gap: 0.6rem; }
+  .ctrl-row { display: flex; align-items: center; gap: 8px; }
+  .ctrl-label { font-size: 11px; color: var(--color-text-secondary); width: 86px; flex-shrink: 0; }
+  .ctrl-val { font-size: 12px; font-weight: 500; color: var(--color-text-primary); width: 44px; text-align: right; flex-shrink: 0; }
+  .ctrl-row input[type=range] { flex: 1; }
+  .speed-row { display: flex; align-items: center; gap: 8px; padding: 0.5rem 0; border-top: 0.5px solid var(--color-border-tertiary); border-bottom: 0.5px solid var(--color-border-tertiary); margin: 0.2rem 0; }
+  .speed-label { font-size: 11px; color: #fbbf24; width: 86px; flex-shrink: 0; letter-spacing: 0.04em; }
+  .speed-val { font-size: 12px; font-weight: 500; color: #fbbf24; width: 44px; text-align: right; flex-shrink: 0; }
+  .btn-row { display: flex; gap: 6px; margin-top: 0.3rem; flex-wrap: wrap; }
+  button { font-family: var(--font-mono, monospace); font-size: 11px; padding: 6px 12px; border: 0.5px solid var(--color-border-secondary); border-radius: 3px; background: transparent; color: var(--color-text-primary); cursor: pointer; letter-spacing: 0.04em; }
+  button:hover { background: var(--color-background-secondary); }
+  button.danger { border-color: #c0392b; color: #e74c3c; }
+  button.danger:hover { background: rgba(192,57,43,0.1); }
+  button.active-atk { background: rgba(192,57,43,0.15); border-color: #e74c3c; color: #ff6666; }
+  .log { margin-top: 0.8rem; background: #0a1628; border: 0.5px solid #1e3a5a; border-radius: 4px; padding: 0.6rem; height: 110px; overflow-y: auto; }
+  .log-lbl { font-size: 10px; color: #2a5a8a; margin-bottom: 3px; letter-spacing: 0.06em; }
+  .log-entry { font-size: 11px; line-height: 1.55; }
+  .log-entry.info { color: #5a9fd4; }
+  .log-entry.warn { color: #fbbf24; }
+  .log-entry.err { color: #f87171; }
+  .log-entry.crit { color: #ff4444; font-weight: 500; }
+  .progress-bar-wrap { height: 6px; background: #1a3040; border-radius: 3px; margin-top: 4px; overflow: hidden; }
+  .progress-bar-fill { height: 100%; border-radius: 3px; transition: width 0.2s, background 0.3s; }
+</style>
+
+<h2 class="sr-only">Water tank overflow simulation — presentation mode with adjustable speed</h2>
+
+<div id="sim">
+  <div class="title-bar">
+    <div>Water Tank SCADA — Muleshoe TX Incident Model</div>
+    <span id="status-badge" class="status-badge status-normal">NORMAL</span>
+  </div>
+
+  <div class="main-layout">
+    <div>
+      <canvas id="tank-canvas" width="440" height="310"></canvas>
+
+      <div class="controls">
+        <div class="speed-row">
+          <span class="speed-label">Sim speed</span>
+          <input type="range" id="speed" min="1" max="60" value="20" step="1" style="flex:1;">
+          <span class="speed-val" id="speed-val">20x</span>
+        </div>
+        <div class="ctrl-row">
+          <span class="ctrl-label">Inflow rate</span>
+          <input type="range" id="inflow" min="0" max="100" value="30" step="1">
+          <span class="ctrl-val" id="inflow-val">30</span>
+        </div>
+        <div class="ctrl-row">
+          <span class="ctrl-label">Outflow rate</span>
+          <input type="range" id="outflow" min="0" max="100" value="30" step="1">
+          <span class="ctrl-val" id="outflow-val">30</span>
+        </div>
+        <div class="ctrl-row">
+          <span class="ctrl-label">Pump speed</span>
+          <input type="range" id="pump" min="0" max="200" value="100" step="1">
+          <span class="ctrl-val" id="pump-val">100%</span>
+        </div>
+        <div class="btn-row">
+          <button id="btn-reset">Reset</button>
+          <button id="btn-attack" class="danger">Simulate Attack</button>
+          <button id="btn-pause">Pause</button>
+        </div>
+      </div>
+
+      <div class="log">
+        <div class="log-lbl">// SYSTEM LOG</div>
+        <div id="log-container"></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="metric">
+        <div class="metric-label">Water Level</div>
+        <div class="metric-value" id="m-level">50.0</div>
+        <div class="metric-unit">% capacity</div>
+        <div class="progress-bar-wrap"><div class="progress-bar-fill" id="m-bar" style="width:50%;background:#378ADD;"></div></div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">Volume</div>
+        <div class="metric-value" id="m-volume">250,000</div>
+        <div class="metric-unit">gallons</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">Net Flow</div>
+        <div class="metric-value" id="m-net">0.0</div>
+        <div class="metric-unit">gal/min</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">Sim Time</div>
+        <div class="metric-value" id="m-time">00:00</div>
+        <div class="metric-unit">mm:ss (simulated)</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">Overflow Total</div>
+        <div class="metric-value" id="m-overflow">0</div>
+        <div class="metric-unit">gallons spilled</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">Wall Clock</div>
+        <div class="metric-value" id="m-wall">00:00</div>
+        <div class="metric-unit">real elapsed time</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('tank-canvas');
+const ctx = canvas.getContext('2d');
+
+let simSpeed = 8000;
+let inflow = 30, outflow = 30, pumpPct = 100;
+let lastLogSec = 0;
+let wallStart = Date.now();
+
+let state = {
+  level: 0.5, volume: 250000, maxVolume: 500000,
+  overflow: 0, simTime: 0, wallTime: 0,
+  paused: false, attackMode: false, overflowActive: false
+};
+
+function addLog(msg, type='info') {
+  const c = document.getElementById('log-container');
+  const t = Math.floor(state.simTime);
+  const mm = String(Math.floor(t/60)).padStart(2,'0');
+  const ss = String(t%60).padStart(2,'0');
+  const d = document.createElement('div');
+  d.className = 'log-entry ' + type;
+  d.textContent = '[' + mm + ':' + ss + '] ' + msg;
+  c.appendChild(d);
+  c.scrollTop = c.scrollHeight;
+  if (c.children.length > 100) c.removeChild(c.children[0]);
+}
+
+addLog('System online. Tank at 50% capacity.', 'info');
+addLog('SCADA connection established.', 'info');
+addLog('Sim speed: ' + simSpeed + 'x real-time.', 'info');
+
+function getStatus(lvl) {
+  if (lvl >= 1.0) return ['OVERFLOW', 'status-overflow'];
+  if (lvl >= 0.85) return ['CRITICAL', 'status-critical'];
+  if (lvl >= 0.70) return ['WARNING', 'status-warning'];
+  return ['NORMAL', 'status-normal'];
+}
+
+function levelColor(lvl) {
+  if (lvl >= 0.95) return 'rgba(200,30,30,0.85)';
+  if (lvl >= 0.80) return 'rgba(180,100,20,0.85)';
+  return 'rgba(25,85,160,0.85)';
+}
+function barColor(lvl) {
+  if (lvl >= 0.95) return '#e74c3c';
+  if (lvl >= 0.80) return '#fbbf24';
+  return '#378ADD';
+}
+function waveColor(lvl) {
+  if (lvl >= 0.95) return 'rgba(255,80,80,0.5)';
+  if (lvl >= 0.80) return 'rgba(240,160,40,0.4)';
+  return 'rgba(60,140,220,0.4)';
+}
+
+function drawTank() {
+  const W = canvas.width, H = canvas.height;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = '#0a1628';
+  ctx.fillRect(0, 0, W, H);
+
+  for (let i = 0; i < W; i += 40) {
+    ctx.strokeStyle = 'rgba(30,58,100,0.15)'; ctx.lineWidth = 0.5;
+    ctx.beginPath(); ctx.moveTo(i,0); ctx.lineTo(i,H); ctx.stroke();
+  }
+  for (let j = 0; j < H; j += 40) {
+    ctx.beginPath(); ctx.moveTo(0,j); ctx.lineTo(W,j); ctx.stroke();
+  }
+
+  const tankX=60, tankY=28, tankW=200, tankH=210, wallT=6;
+
+  ctx.strokeStyle = '#1e4a7a'; ctx.lineWidth = 0.5;
+  for (let g = 0; g <= 4; g++) {
+    const gy = tankY + (g/4)*tankH;
+    ctx.beginPath(); ctx.moveTo(tankX-8, gy); ctx.lineTo(tankX, gy); ctx.stroke();
+    ctx.fillStyle = '#2a6090'; ctx.font = '9px monospace'; ctx.textAlign = 'right';
+    ctx.fillText((100-g*25)+'%', tankX-12, gy+3);
+  }
+
+  const fillH = Math.min(state.level, 1.0) * tankH;
+  const fillY = tankY + tankH - fillH;
+  const lvl = state.level;
+
+  ctx.fillStyle = levelColor(lvl);
+  ctx.fillRect(tankX+wallT, fillY, tankW-wallT*2, fillH);
+
+  if (fillH > 8) {
+    for (let w = 0; w < 3; w++) {
+      const wx = tankX+wallT+20+w*55+Math.sin(state.simTime*0.5+w)*8;
+      const wy = fillY+6;
+      const wr = 18+Math.sin(state.simTime*0.4+w*1.3)*4;
+      ctx.beginPath(); ctx.ellipse(wx, wy, wr, 4, 0, 0, Math.PI*2);
+      ctx.fillStyle = waveColor(lvl); ctx.fill();
+    }
+  }
+
+  ctx.strokeStyle = '#2a7abf'; ctx.lineWidth = wallT;
+  ctx.beginPath();
+  ctx.moveTo(tankX+wallT/2, tankY); ctx.lineTo(tankX+wallT/2, tankY+tankH);
+  ctx.moveTo(tankX+tankW-wallT/2, tankY); ctx.lineTo(tankX+tankW-wallT/2, tankY+tankH);
+  ctx.moveTo(tankX, tankY+tankH+wallT/2); ctx.lineTo(tankX+tankW, tankY+tankH+wallT/2);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#c0392b44'; ctx.lineWidth = 1;
+  ctx.setLineDash([4,3]);
+  ctx.beginPath(); ctx.moveTo(tankX, tankY+tankH*0.15); ctx.lineTo(tankX+tankW, tankY+tankH*0.15); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = '#c0392b'; ctx.font = '8px monospace'; ctx.textAlign = 'left';
+  ctx.fillText('MAX', tankX+tankW+6, tankY+tankH*0.15+3);
+
+  if (state.level >= 1.0) {
+    ctx.fillStyle = 'rgba(180,30,30,0.7)';
+    ctx.fillRect(tankX+wallT, tankY-24, tankW-wallT*2, 28);
+    ctx.fillStyle = 'rgba(160,20,20,0.6)';
+    for (let drop=0; drop<5; drop++) {
+      const dx = tankX+10+drop*42+Math.sin(state.simTime*1.5+drop)*5;
+      const dy = tankY-24+((state.simTime*30+drop*25)%55);
+      ctx.beginPath(); ctx.ellipse(dx, dy, 3, 5, 0, 0, Math.PI*2); ctx.fill();
+    }
+    ctx.fillStyle = 'rgba(160,20,20,0.3)';
+    ctx.fillRect(tankX-20, tankY+tankH+wallT, tankW+40, 18);
+  }
+
+  const pipeColor = state.attackMode ? '#c0392b' : '#2a6090';
+  ctx.strokeStyle = pipeColor; ctx.lineWidth = 8; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(tankX+tankW+5, tankY+55); ctx.lineTo(tankX+tankW+50, tankY+55); ctx.stroke();
+  ctx.fillStyle = '#0a1628'; ctx.fillRect(tankX+tankW+38, tankY+47, 16, 16);
+  ctx.strokeStyle = pipeColor; ctx.lineWidth = 1.5; ctx.strokeRect(tankX+tankW+38, tankY+47, 16, 16);
+
+  if (inflow > 0 && !state.paused) {
+    ctx.fillStyle = state.attackMode ? 'rgba(255,80,80,0.8)' : 'rgba(60,140,220,0.8)';
+    for (let d=0; d<3; d++) {
+      const dy = tankY+47+((state.simTime*20*(inflow/30)+d*12)%38);
+      ctx.beginPath(); ctx.arc(tankX+tankW+46, dy, 2.5, 0, Math.PI*2); ctx.fill();
+    }
+  }
+
+  ctx.strokeStyle = '#2a6090'; ctx.lineWidth = 8;
+  ctx.beginPath(); ctx.moveTo(tankX+40, tankY+tankH+wallT+4); ctx.lineTo(tankX+40, tankY+tankH+48); ctx.stroke();
+
+  const pumpX=tankX-55, pumpY=tankY+135;
+  ctx.fillStyle = '#0d2a4a'; ctx.strokeStyle = '#2a5a8a'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.arc(pumpX, pumpY, 18, 0, Math.PI*2); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#1a5a9a'; ctx.font = '8px monospace'; ctx.textAlign = 'center';
+  ctx.fillText('PUMP', pumpX, pumpY-2);
+  ctx.fillStyle = pumpPct > 130 ? '#f87171' : '#4ade80';
+  ctx.fillText(pumpPct+'%', pumpX, pumpY+9);
+  if (!state.paused) {
+    const angle = state.simTime*2*(pumpPct/100);
+    ctx.strokeStyle = '#2a8abf'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(pumpX, pumpY-2); ctx.lineTo(pumpX+Math.cos(angle)*11, pumpY-2+Math.sin(angle)*11); ctx.stroke();
+  }
+  ctx.strokeStyle = '#2a6090'; ctx.lineWidth = 8;
+  ctx.beginPath(); ctx.moveTo(pumpX, pumpY-18); ctx.lineTo(pumpX, tankY+170); ctx.lineTo(tankX-3, tankY+170); ctx.stroke();
+
+  const [st] = getStatus(state.level);
+  const sc = {NORMAL:'#4ade80',WARNING:'#fbbf24',CRITICAL:'#f87171',OVERFLOW:'#ff4444'};
+  ctx.fillStyle = sc[st]||'#4ade80'; ctx.font = 'bold 10px monospace'; ctx.textAlign = 'center';
+  ctx.fillText('● '+st, tankX+tankW/2, tankY-10);
+
+  ctx.fillStyle = '#1a4060';
+  ctx.fillRect(280, 28, 145, 245);
+  ctx.strokeStyle = '#2a6090'; ctx.lineWidth = 0.5;
+  ctx.strokeRect(280, 28, 145, 245);
+
+  const effIn = (inflow*pumpPct/100).toFixed(0);
+  const rows = [
+    ['INFLOW', effIn+' gal/min'],
+    ['OUTFLOW', outflow.toFixed(0)+' gal/min'],
+    ['PUMP', pumpPct+'%'],
+    ['LEVEL', (state.level*100).toFixed(1)+'%'],
+    ['VOLUME', (state.volume/1000).toFixed(0)+'k gal'],
+    ['SPILLED', state.overflow.toFixed(0)+' gal'],
+    ['SPEED', simSpeed+'x'],
+  ];
+  ctx.font = '10px monospace';
+  rows.forEach(([k,v],i) => {
+    ctx.fillStyle = '#2a6090'; ctx.textAlign = 'left'; ctx.fillText(k, 290, 50+i*32);
+    ctx.fillStyle = k==='SPEED'?'#fbbf24': (k==='SPILLED'&&state.overflow>0?'#f87171':'#7ac0f0');
+    ctx.textAlign = 'right'; ctx.fillText(v, 416, 50+i*32);
+    if (i<rows.length-1) {
+      ctx.strokeStyle='#1e3a5a'; ctx.lineWidth=0.5;
+      ctx.beginPath(); ctx.moveTo(285,56+i*32); ctx.lineTo(421,56+i*32); ctx.stroke();
+    }
+  });
+}
+
+let lastTs = null;
+let wallElapsed = 0;
+
+function tick(ts) {
+  if (!lastTs) lastTs = ts;
+  const realDt = Math.min((ts - lastTs)/1000, 0.05);
+  lastTs = ts;
+
+  if (!state.paused) {
+    wallElapsed += realDt;
+    const simDt = realDt * simSpeed;
+    state.simTime += simDt;
+
+    const effIn = inflow * (pumpPct/100);
+    const netGpm = effIn - outflow;
+    const delta = (netGpm/60) * simDt;
+    const newVol = state.volume + delta;
+
+    if (newVol > state.maxVolume) {
+      state.overflow += newVol - state.maxVolume;
+      state.volume = state.maxVolume;
+      state.level = 1.0;
+      if (!state.overflowActive) {
+        state.overflowActive = true;
+        addLog('!! OVERFLOW — water spilling from tank!', 'crit');
+        addLog('Downstream contamination risk active.', 'err');
+      }
+    } else {
+      state.volume = Math.max(0, newVol);
+      state.level = state.volume / state.maxVolume;
+      if (state.level < 0.99) state.overflowActive = false;
+    }
+
+    const simSec = Math.floor(state.simTime);
+    if (simSec > lastLogSec) {
+      lastLogSec = simSec;
+      const lvl = state.level*100;
+      if (lvl >= 70 && lvl < 85 && simSec % 30 === 0) addLog('Notice: level at '+lvl.toFixed(0)+'%.', 'info');
+      if (lvl >= 85 && lvl < 100 && simSec % 15 === 0) addLog('WARNING: level at '+lvl.toFixed(0)+'%. High water alert.', 'warn');
+      if (state.attackMode && simSec % 20 === 0) addLog('Unauthorized SCADA cmd: pump override '+pumpPct+'%.', 'err');
+    }
+
+    const smm = String(Math.floor(state.simTime/60)).padStart(2,'0');
+    const sss = String(Math.floor(state.simTime%60)).padStart(2,'0');
+    const wmm = String(Math.floor(wallElapsed/60)).padStart(2,'0');
+    const wss = String(Math.floor(wallElapsed%60)).padStart(2,'0');
+
+    document.getElementById('m-level').textContent = (state.level*100).toFixed(1);
+    document.getElementById('m-volume').textContent = Math.round(state.volume).toLocaleString();
+    document.getElementById('m-net').textContent = (inflow*pumpPct/100 - outflow).toFixed(1);
+    document.getElementById('m-time').textContent = smm+':'+sss;
+    document.getElementById('m-wall').textContent = wmm+':'+wss;
+    document.getElementById('m-overflow').textContent = Math.round(state.overflow).toLocaleString();
+
+    const pbar = document.getElementById('m-bar');
+    pbar.style.width = Math.min(state.level*100,100).toFixed(1)+'%';
+    pbar.style.background = barColor(state.level);
+
+    const [st,cls] = getStatus(state.level);
+    const badge = document.getElementById('status-badge');
+    badge.textContent = st; badge.className = 'status-badge '+cls;
+  }
+
+  drawTank();
+  requestAnimationFrame(tick);
+}
+
+document.getElementById('speed').addEventListener('input', e => {
+  simSpeed = +e.target.value;
+  document.getElementById('speed-val').textContent = simSpeed+'x';
+});
+document.getElementById('inflow').addEventListener('input', e => {
+  inflow = +e.target.value;
+  document.getElementById('inflow-val').textContent = inflow;
+});
+document.getElementById('outflow').addEventListener('input', e => {
+  outflow = +e.target.value;
+  document.getElementById('outflow-val').textContent = outflow;
+});
+document.getElementById('pump').addEventListener('input', e => {
+  pumpPct = +e.target.value;
+  document.getElementById('pump-val').textContent = pumpPct+'%';
+});
+
+document.getElementById('btn-pause').addEventListener('click', function() {
+  state.paused = !state.paused;
+  this.textContent = state.paused ? 'Resume' : 'Pause';
+});
+
+document.getElementById('btn-reset').addEventListener('click', () => {
+  state = { level:0.5, volume:250000, maxVolume:500000, overflow:0, simTime:0, wallTime:0, paused:false, attackMode:false, overflowActive:false };
+  wallElapsed = 0; lastLogSec = 0;
+  inflow=30; outflow=30; pumpPct=100;
+  ['inflow','outflow','pump'].forEach(id => document.getElementById(id).value = id==='pump'?100:30);
+  document.getElementById('inflow-val').textContent='30';
+  document.getElementById('outflow-val').textContent='30';
+  document.getElementById('pump-val').textContent='100%';
+  document.getElementById('btn-attack').textContent='Simulate Attack';
+  document.getElementById('btn-attack').className='danger';
+  state.attackMode=false;
+  document.getElementById('log-container').innerHTML='';
+  addLog('System reset. Tank at 50%.', 'info');
+  addLog('Speed: '+simSpeed+'x.', 'info');
+});
+
+document.getElementById('btn-attack').addEventListener('click', function() {
+  state.attackMode = !state.attackMode;
+  if (state.attackMode) {
+    pumpPct=200; inflow=95; outflow=10;
+    document.getElementById('pump').value=200; document.getElementById('inflow').value=95; document.getElementById('outflow').value=10;
+    document.getElementById('pump-val').textContent='200%';
+    document.getElementById('inflow-val').textContent='95';
+    document.getElementById('outflow-val').textContent='10';
+    this.textContent='Stop Attack'; this.className='danger active-atk';
+    const eta = Math.round((state.maxVolume-state.volume)/((95*2-10)/60)/simSpeed);
+    addLog('!! ATTACK SIMULATED: unauthorized SCADA access.', 'crit');
+    addLog('Pump→200%, inflow→95, outflow→10.', 'err');
+    addLog('ETA to overflow: ~'+eta+'s real time at '+simSpeed+'x.', 'warn');
+  } else {
+    pumpPct=100; inflow=30; outflow=30;
+    document.getElementById('pump').value=100; document.getElementById('inflow').value=30; document.getElementById('outflow').value=30;
+    document.getElementById('pump-val').textContent='100%';
+    document.getElementById('inflow-val').textContent='30';
+    document.getElementById('outflow-val').textContent='30';
+    this.textContent='Simulate Attack'; this.className='danger';
+    addLog('Attack stopped. Controls restored.', 'info');
+  }
+});
+
+requestAnimationFrame(tick);
+</script>
